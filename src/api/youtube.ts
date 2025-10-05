@@ -1,5 +1,5 @@
-const API_KEY = import.meta.env.VITE_YT_API_KEY; // Vite injecta
-const BASE = 'https://www.googleapis.com/youtube/v3';
+import apiClient from '../utils/axios.utils';
+import type { AxiosResponse } from 'axios';
 
 export interface YTComment {
   id: string;
@@ -9,71 +9,48 @@ export interface YTComment {
   likeCount: number;
 }
 
-const normalizeHashtag = (hashtag: string): string => {
-  return hashtag.replace(/^#/, '').toLowerCase();
-};
-
-const getUniqueCommentsByUser = (comments: YTComment[]): YTComment[] => {
-  const userComments = new Map<string, YTComment>();
-  
-  comments.forEach(comment => {
-    const normalizedAuthor = comment.author
-      .toLowerCase()
-      .trim()
-      .replace(/\s+/g, ' ');
-    
-    const existing = userComments.get(normalizedAuthor);
-    if (!existing || comment.likeCount > existing.likeCount) {
-      userComments.set(normalizedAuthor, comment);
-    }
-  });
-  
-  return Array.from(userComments.values());
-};
+interface ApiResponse {
+  success: boolean;
+  data: YTComment[];
+  count: number;
+  filters: {
+    videoId: string;
+    hashtag: string | null;
+  };
+}
 
 export async function getComments(videoId: string, hashtag?: string): Promise<YTComment[]> {
-  const parts = 'snippet';
-  let pageToken = '';
-  const all: YTComment[] = [];
+  try {
+    const params: Record<string, string> = { videoId };
+    if (hashtag && hashtag.trim()) {
+      params.hashtag = hashtag.trim();
+    }
 
-  do {
-    const qs = new URLSearchParams({
-      key: API_KEY,
-      part: parts,
-      videoId,
-      maxResults: '100',
-      ...(pageToken && { pageToken }),
+    const response: AxiosResponse<ApiResponse> = await apiClient.get('/youtube/comments', {
+      params
     });
-    const res = await fetch(`${BASE}/commentThreads?${qs}`);
-    if (!res.ok) throw new Error('YouTube API error ' + res.status);
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const j: any = await res.json();
 
-    if (!j.items) break;
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    j.items.forEach((t: any) => {
-      const top = t.snippet.topLevelComment.snippet;
-      all.push({
-        id: t.id,
-        author: top.authorDisplayName,
-        text: top.textOriginal,
-        publishedAt: top.publishedAt,
-        likeCount: top.likeCount,
-      });
-    });
-    pageToken = j.nextPageToken || '';
-  } while (pageToken);
-
-  let filteredComments = all;
-
-  if (hashtag && hashtag.trim()) {
-    const normalizedHashtag = normalizeHashtag(hashtag.trim());
-    filteredComments = all.filter(comment => {
-      const text = comment.text.toLowerCase();
-
-      return text.includes(`#${normalizedHashtag}`) || text.includes(normalizedHashtag);
-    });
+    return response.data.data;
+  } catch (error) {
+    console.error('Error fetching YouTube comments:', error);
+    throw new Error('Failed to fetch YouTube comments');
   }
+}
 
-  return getUniqueCommentsByUser(filteredComments);
+export async function getCommentsWithMetadata(videoId: string, hashtag?: string): Promise<ApiResponse> {
+  try {
+    const params: Record<string, string> = { videoId };
+    if (hashtag && hashtag.trim()) {
+      params.hashtag = hashtag.trim();
+    }
+
+    const response: AxiosResponse<ApiResponse> = await apiClient.get('/youtube/comments', {
+      params
+    });
+
+    return response.data;
+  } catch (error) {
+    console.error('Error fetching YouTube comments:', error);
+    throw new Error('Failed to fetch YouTube comments');
+  }
 }
